@@ -12,13 +12,24 @@ jobs:
       - name: Baixar o projeto
         uses: actions/checkout@v4
 
+      - name: Descompactar ZIPs se existirem
+        shell: bash
+        run: |
+          for z in *.zip; do
+            if [ -f "$z" ]; then
+              echo "Descompactando $z..."
+              unzip -q -o "$z" -d projeto_extraido
+            fi
+          done
+
       - name: Localizar o projeto Android
         shell: bash
         run: |
-          f=$(find . -maxdepth 3 -name settings.gradle.kts -not -path './.git/*' | head -n1)
+          f=$(find . -maxdepth 5 \( -name "settings.gradle.kts" -o -name "settings.gradle" \) -not -path './.git/*' | head -n1)
           if [ -z "$f" ]; then
-            echo "::error::Nao achei o arquivo settings.gradle.kts. Os arquivos do projeto nao foram enviados direito."
-            { echo "### ERRO: faltam arquivos no repositorio"; echo "Nao achei settings.gradle.kts. Arquivos enviados:"; echo '```'; ls -R | head -60; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::Nao achei settings.gradle nem settings.gradle.kts."
+            echo "Arquivos encontrados no repositorio:"
+            find . -maxdepth 4 -not -path './.git*'
             exit 1
           fi
           d=$(dirname "$f")
@@ -42,13 +53,15 @@ jobs:
 
       - name: Compilar o APK
         shell: bash
-        run: gradle -p "$PROJECT_DIR" :app:assembleDebug --no-daemon --console=plain 2>&1 | tee build.log
+        run: |
+          set -o pipefail
+          gradle -p "$PROJECT_DIR" :app:assembleDebug --no-daemon --console=plain 2>&1 | tee build.log
 
       - name: Mostrar o motivo do erro
-        if: failure()
+        if: failure() && hashFiles('build.log') != ''
         shell: bash
         run: |
-          { echo "### Motivo do erro (copie e mande para mim)"; echo '```';
+          { echo "### Motivo do erro"; echo '```';
             grep -n -A14 -E "What went wrong|^e: |error:|Could not " build.log | head -70; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Guardar o APK
